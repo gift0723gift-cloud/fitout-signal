@@ -1,0 +1,814 @@
+import { useEffect, useState } from 'react'
+import { supabase } from './lib/supabase'
+import {
+  Radar,
+  Bookmark,
+  User,
+  PlusCircle,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  LogOut,
+  Sparkles,
+  Building2,
+  MapPin,
+  Calendar,
+  Loader2,
+  Trash2,
+  RefreshCw,
+} from 'lucide-react'
+
+const CATEGORIES = [
+  { id: 'lighting', ru: 'Освещение', en: 'Lighting' },
+  { id: 'furniture', ru: 'Мебель', en: 'Furniture' },
+  { id: 'fitout', ru: 'Отделка / Fit-out', en: 'Fit-out' },
+  { id: 'signage', ru: 'Вывески и навигация', en: 'Signage' },
+  { id: 'decor', ru: 'Декор', en: 'Decor' },
+]
+
+const STAGES = [
+  { id: 'S0', ru: 'S0 · Идея / анонс', en: 'S0 · Idea / Announce' },
+  { id: 'S1', ru: 'S1 · Планирование', en: 'S1 · Planning' },
+  { id: 'S2', ru: 'S2 · Аренда / проект', en: 'S2 · Lease / Design' },
+  { id: 'S3', ru: 'S3 · Тендер / стройка', en: 'S3 · Tender / Fit-out' },
+  { id: 'S4', ru: 'S4 · Предоткрытие', en: 'S4 · Pre-opening' },
+]
+
+const ROLES_LABEL = {
+  operator: { ru: 'Заказчик / оператор', en: 'Operator / Client' },
+  interior_studio: { ru: 'Интерьерная студия', en: 'Interior Studio' },
+  architect: { ru: 'Архитектор', en: 'Architect' },
+  ffe_buyer: { ru: 'Комплектатор FF&E', en: 'FF&E Buyer' },
+  contractor: { ru: 'Генподрядчик', en: 'Contractor' },
+}
+
+const STATUS_BADGE = {
+  CONFIRMED: { ru: 'Подтверждено', en: 'Confirmed', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+  REPORTED: { ru: 'Сообщалось', en: 'Reported', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
+  INFERRED: { ru: 'Гипотеза', en: 'Hypothesis', cls: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
+  UNKNOWN: { ru: 'Не установлено', en: 'Unknown', cls: 'bg-zinc-700/40 text-zinc-400 border-zinc-600/40' },
+  CONFLICTED: { ru: 'В проверке', en: 'Conflicted', cls: 'bg-red-500/15 text-red-300 border-red-500/30' },
+}
+
+export default function App() {
+  const [session, setSession] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [profile, setProfile] = useState(null)
+  const [lang, setLang] = useState('ru')
+  const [tab, setTab] = useState('radar')
+
+  const [projects, setProjects] = useState([])
+  const [watchlist, setWatchlist] = useState([])
+  const [onlyMyInterests, setOnlyMyInterests] = useState(false)
+  const [stageFilter, setStageFilter] = useState('ALL')
+  const [expandedId, setExpandedId] = useState(null)
+
+  // Auth state
+  const [authMode, setAuthMode] = useState('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [authMsg, setAuthMsg] = useState('')
+
+  // Admin state
+  const [sigUrl, setSigUrl] = useState('')
+  const [sigType, setSigType] = useState('news')
+  const [sigText, setSigText] = useState('')
+  const [sigLoading, setSigLoading] = useState(false)
+  const [sigResult, setSigResult] = useState(null)
+  const [rssLoading, setRssLoading] = useState(false)
+  const [rssResult, setRssResult] = useState(null)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session)
+      setLoading(false)
+    })
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session)
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (session?.user) {
+      loadUserData(session.user.id)
+    }
+  }, [session])
+
+  async function loadUserData(userId) {
+    const [{ data: prof }, { data: projs }, { data: watch }] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', userId).single(),
+      supabase.from('projects').select('*, project_roles(*), sources(*)').order('created_at', { ascending: false }),
+      supabase.from('watchlist').select('project_id').eq('user_id', userId),
+    ])
+
+    if (prof) {
+      setProfile(prof)
+      if (prof.locale) setLang(prof.locale)
+    }
+    if (projs) setProjects(projs)
+    if (watch) setWatchlist(watch.map((w) => w.project_id))
+  }
+
+  async function handleAuth(e) {
+    e.preventDefault()
+    setAuthError('')
+    setAuthMsg('')
+
+    if (authMode === 'login') {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) setAuthError(error.message)
+    } else {
+      const { error } = await supabase.auth.signUp({ email, password })
+      if (error) setAuthError(error.message)
+      else setAuthMsg(lang === 'ru' ? 'Аккаунт создан!' : 'Account created!')
+    }
+  }
+
+  async function saveProfile(updates) {
+    if (!session?.user) return
+    const next = { ...profile, ...updates, updated_at: new Date().toISOString() }
+    setProfile(next)
+    await supabase.from('profiles').update(updates).eq('id', session.user.id)
+  }
+
+  function toggleArrayItem(arr = [], item) {
+    return arr.includes(item) ? arr.filter((i) => i !== item) : [...arr, item]
+  }
+
+  async function toggleWatchlist(projectId) {
+    if (!session?.user) return
+    const exists = watchlist.includes(projectId)
+    if (exists) {
+      setWatchlist(watchlist.filter((id) => id !== projectId))
+      await supabase.from('watchlist').delete().eq('user_id', session.user.id).eq('project_id', projectId)
+    } else {
+      setWatchlist([...watchlist, projectId])
+      await supabase.from('watchlist').insert({ user_id: session.user.id, project_id: projectId })
+    }
+  }
+
+  async function handlePublish(projectId) {
+    const { error } = await supabase.from('projects').update({ publish_status: 'published' }).eq('id', projectId)
+    if (!error) {
+      setProjects(projects.map((p) => (p.id === projectId ? { ...p, publish_status: 'published' } : p)))
+    }
+  }
+
+  async function handleDeleteProject(projectId) {
+    const { error } = await supabase.from('projects').delete().eq('id', projectId)
+    if (!error) {
+      setProjects(projects.filter((p) => p.id !== projectId))
+    }
+  }
+
+  async function handleRunRss() {
+    setRssLoading(true)
+    setRssResult(null)
+    try {
+      const { data, error } = await supabase.functions.invoke('fetch-rss', { body: {} })
+      if (error) throw error
+      setRssResult(data)
+      if (session?.user) await loadUserData(session.user.id)
+    } catch (err) {
+      setRssResult({ error: err.message })
+    } finally {
+      setRssLoading(false)
+    }
+  }
+
+  async function handleAnalyzeSignal(e) {
+    e.preventDefault()
+    setSigLoading(true)
+    setSigResult(null)
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-signal', {
+        body: { url: sigUrl, source_type: sigType, text: sigText },
+      })
+      if (error) throw error
+      setSigResult(data)
+      if (data?.saved) {
+        setSigUrl('')
+        setSigText('')
+        if (session?.user) await loadUserData(session.user.id)
+      }
+    } catch (err) {
+      setSigResult({ error: err.message })
+    } finally {
+      setSigLoading(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#101216] text-[#E4C99A]">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-[#101216] text-gray-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-[#161920] border border-[#242934] rounded-2xl p-6 shadow-xl">
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <div className="text-xs tracking-widest text-[#E4C99A] uppercase font-semibold">Fitout Signal</div>
+              <h1 className="text-xl font-semibold mt-1">
+                {authMode === 'login' ? (lang === 'ru' ? 'Вход в кабинет' : 'Sign In') : (lang === 'ru' ? 'Создать аккаунт' : 'Create Account')}
+              </h1>
+            </div>
+            <button
+              onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')}
+              className="text-xs px-2.5 py-1 rounded-lg bg-[#101216] border border-[#242934] text-[#E4C99A]"
+            >
+              {lang.toUpperCase()}
+            </button>
+          </div>
+
+          <form onSubmit={handleAuth} className="space-y-4">
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">Email</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#101216] border border-[#242934] focus:border-[#E4C99A] outline-none text-sm"
+                placeholder="name@company.com"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Пароль' : 'Password'}</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#101216] border border-[#242934] focus:border-[#E4C99A] outline-none text-sm"
+                placeholder="••••••••"
+              />
+            </div>
+
+            {authError && <div className="text-xs text-red-400 bg-red-500/10 p-2.5 rounded-lg">{authError}</div>}
+            {authMsg && <div className="text-xs text-emerald-300 bg-emerald-500/10 p-2.5 rounded-lg">{authMsg}</div>}
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-sm hover:opacity-90 transition"
+            >
+              {authMode === 'login' ? (lang === 'ru' ? 'Войти' : 'Sign In') : (lang === 'ru' ? 'Зарегистрироваться' : 'Sign Up')}
+            </button>
+          </form>
+
+          <button
+            onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}
+            className="w-full mt-4 text-xs text-gray-400 hover:text-[#E4C99A] transition"
+          >
+            {authMode === 'login'
+              ? (lang === 'ru' ? 'Нет аккаунта? Зарегистрироваться' : "Don't have an account? Sign up")
+              : (lang === 'ru' ? 'Уже есть аккаунт? Войти' : 'Already have an account? Sign in')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (profile && !profile.onboarding_completed) {
+    return (
+      <div className="min-h-screen bg-[#101216] text-gray-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-lg bg-[#161920] border border-[#242934] rounded-2xl p-6 space-y-6">
+          <div>
+            <div className="text-xs tracking-widest text-[#E4C99A] uppercase font-semibold">
+              {lang === 'ru' ? 'Настройка радара' : 'Radar Setup'}
+            </div>
+            <h1 className="text-2xl font-semibold mt-1">
+              {lang === 'ru' ? 'Чем занимается ваша компания?' : 'What does your company supply?'}
+            </h1>
+          </div>
+
+          <div>
+            <div className="text-xs text-gray-400 mb-2 uppercase tracking-wider">
+              {lang === 'ru' ? '1. Категории закупок' : '1. Procurement Categories'}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {CATEGORIES.map((cat) => {
+                const active = (profile.categories || []).includes(cat.id)
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => saveProfile({ categories: toggleArrayItem(profile.categories, cat.id) })}
+                    className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm transition ${
+                      active
+                        ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
+                        : 'bg-[#101216] border-[#242934] text-gray-300'
+                    }`}
+                  >
+                    <span>{cat[lang]}</span>
+                    {active && <Check className="w-4 h-4" />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-gray-400 mb-2 uppercase tracking-wider">
+              {lang === 'ru' ? '2. Интересующие стадии' : '2. Target Stages'}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {STAGES.map((st) => {
+                const active = (profile.stages || []).includes(st.id)
+                return (
+                  <button
+                    key={st.id}
+                    onClick={() => saveProfile({ stages: toggleArrayItem(profile.stages, st.id) })}
+                    className={`px-3 py-1.5 rounded-lg border text-xs transition ${
+                      active
+                        ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
+                        : 'bg-[#101216] border-[#242934] text-gray-400'
+                    }`}
+                  >
+                    {st[lang]}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <button
+            onClick={() => saveProfile({ onboarding_completed: true })}
+            className="w-full py-3 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-sm hover:opacity-90 transition"
+          >
+            {lang === 'ru' ? 'Открыть персональный радар →' : 'Open My Radar →'}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const draftProjects = projects.filter((p) => p.publish_status === 'draft')
+  const publishedProjects = projects.filter((p) => p.publish_status === 'published')
+
+  const filteredProjects = publishedProjects.filter((p) => {
+    if (tab === 'watchlist' && !watchlist.includes(p.id)) return false
+    if (stageFilter !== 'ALL' && p.stage !== stageFilter) return false
+    if (tab === 'radar' && onlyMyInterests && profile?.categories?.length > 0) {
+      const hasMatch = (p.categories || []).some((c) => profile.categories.includes(c))
+      if (!hasMatch) return false
+    }
+    return true
+  })
+
+  return (
+    <div className="min-h-screen bg-[#101216] text-gray-100 pb-24">
+      <header className="sticky top-0 z-20 bg-[#101216]/90 backdrop-blur border-b border-[#242934]">
+        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-full border border-[#E4C99A]/60 flex items-center justify-center text-[#E4C99A]">
+              <Radar className="w-4 h-4" />
+            </div>
+            <span className="font-semibold tracking-wider text-sm">FITOUT SIGNAL</span>
+          </div>
+          <button
+            onClick={() => {
+              const next = lang === 'ru' ? 'en' : 'ru'
+              setLang(next)
+              saveProfile({ locale: next })
+            }}
+            className="text-xs px-2.5 py-1 rounded-lg bg-[#161920] border border-[#242934] text-[#E4C99A]"
+          >
+            {lang.toUpperCase()}
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-2xl mx-auto px-4 pt-5">
+        {(tab === 'radar' || tab === 'watchlist') && (
+          <div className="space-y-4">
+            <div className="flex items-end justify-between">
+              <div>
+                <div className="text-xs text-[#E4C99A] uppercase tracking-wider">
+                  {lang === 'ru' ? 'Великобритания / Лондон' : 'United Kingdom / London'}
+                </div>
+                <h1 className="text-2xl font-semibold mt-0.5">
+                  {tab === 'radar'
+                    ? (lang === 'ru' ? 'Возможности' : 'Opportunities')
+                    : (lang === 'ru' ? 'Избранное' : 'Watchlist')}
+                </h1>
+              </div>
+              {tab === 'radar' && profile?.categories?.length > 0 && (
+                <button
+                  onClick={() => setOnlyMyInterests(!onlyMyInterests)}
+                  className={`text-xs px-3 py-1.5 rounded-lg border transition ${
+                    onlyMyInterests
+                      ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
+                      : 'bg-[#161920] border-[#242934] text-gray-400'
+                  }`}
+                >
+                  {onlyMyInterests
+                    ? (lang === 'ru' ? 'По моему профилю' : 'My Profile')
+                    : (lang === 'ru' ? 'Все проекты' : 'All Projects')}
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setStageFilter('ALL')}
+                className={`px-3 py-1.5 rounded-lg text-xs border ${
+                  stageFilter === 'ALL'
+                    ? 'bg-[#E4C99A] text-[#101216] border-[#E4C99A] font-medium'
+                    : 'bg-[#161920] border-[#242934] text-gray-400'
+                }`}
+              >
+                {lang === 'ru' ? 'Все стадии' : 'All stages'}
+              </button>
+              {STAGES.map((st) => (
+                <button
+                  key={st.id}
+                  onClick={() => setStageFilter(st.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs border ${
+                    stageFilter === st.id
+                      ? 'bg-[#E4C99A] text-[#101216] border-[#E4C99A] font-medium'
+                      : 'bg-[#161920] border-[#242934] text-gray-400'
+                  }`}
+                >
+                  {st[lang]}
+                </button>
+              ))}
+            </div>
+
+            {filteredProjects.length === 0 ? (
+              <div className="bg-[#161920] border border-[#242934] rounded-2xl p-8 text-center text-sm text-gray-400">
+                {lang === 'ru'
+                  ? 'Пока нет опубликованных проектов по этим фильтрам.'
+                  : 'No published projects match these filters yet.'}
+              </div>
+            ) : (
+              filteredProjects.map((project) => {
+                const isSaved = watchlist.includes(project.id)
+                const isOpen = expandedId === project.id
+
+                return (
+                  <div
+                    key={project.id}
+                    className="bg-[#161920] border border-[#242934] rounded-2xl p-4 transition hover:border-[#E4C99A]/40"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[11px] px-2 py-0.5 rounded bg-[#E4C99A]/15 text-[#E4C99A] font-medium">
+                            {project.stage}
+                          </span>
+                          {project.opening_window && (
+                            <span className="text-xs text-gray-400 flex items-center gap-1">
+                              <Calendar className="w-3 h-3" /> {project.opening_window}
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="text-lg font-semibold text-white">{project.canonical_name}</h2>
+                        <div className="text-xs text-gray-400 flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#E4C99A]" />
+                          {project.address || project.city || (lang === 'ru' ? 'Не установлено' : 'Unknown')}
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => toggleWatchlist(project.id)}
+                        className={`p-2 rounded-xl border transition ${
+                          isSaved
+                            ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
+                            : 'bg-[#101216] border-[#242934] text-gray-400'
+                        }`}
+                      >
+                        <Bookmark className="w-4 h-4" fill={isSaved ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+
+                    <p className="text-sm text-gray-300 mt-3 leading-relaxed">
+                      {lang === 'ru' ? project.summary_ru : project.summary_en}
+                    </p>
+
+                    {project.categories?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-3">
+                        {project.categories.map((catId) => {
+                          const cat = CATEGORIES.find((c) => c.id === catId)
+                          return (
+                            <span
+                              key={catId}
+                              className="text-[11px] px-2 py-0.5 rounded-md bg-[#101216] border border-[#242934] text-gray-300"
+                            >
+                              {cat ? cat[lang] : catId}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      onClick={() => setExpandedId(isOpen ? null : project.id)}
+                      className="mt-3 pt-3 border-t border-[#242934] w-full flex items-center justify-between text-xs text-[#E4C99A]"
+                    >
+                      <span>{isOpen ? (lang === 'ru' ? 'Скрыть детали' : 'Hide details') : (lang === 'ru' ? 'Участники, источники и следующий шаг' : 'Roles, sources & next step')}</span>
+                      {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+
+                    {isOpen && (
+                      <div className="mt-4 space-y-4 text-sm">
+                        <div>
+                          <div className="text-xs uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5" />
+                            {lang === 'ru' ? 'Проектная команда' : 'Project Network'}
+                          </div>
+                          <div className="space-y-2">
+                            {project.project_roles?.length > 0 ? (
+                              project.project_roles.map((r) => {
+                                const badge = STATUS_BADGE[r.status] || STATUS_BADGE.UNKNOWN
+                                return (
+                                  <div
+                                    key={r.id}
+                                    className="flex items-center justify-between bg-[#101216] px-3 py-2 rounded-xl border border-[#242934]"
+                                  >
+                                    <div>
+                                      <div className="text-[11px] text-gray-400">
+                                        {ROLES_LABEL[r.role]?.[lang] || r.role}
+                                      </div>
+                                      <div className="font-medium text-gray-100">
+                                        {r.organization_name || (lang === 'ru' ? 'Не установлено' : 'Unknown')}
+                                      </div>
+                                    </div>
+                                    <span className={`text-[10px] px-2 py-0.5 rounded border ${badge.cls}`}>
+                                      {badge[lang]}
+                                    </span>
+                                  </div>
+                                )
+                              })
+                            ) : (
+                              <div className="text-xs text-gray-500">
+                                {lang === 'ru' ? 'Участники пока не установлены' : 'No roles confirmed yet'}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {(project.next_step_ru || project.next_step_en) && (
+                          <div className="bg-[#E4C99A]/10 border border-[#E4C99A]/30 rounded-xl p-3">
+                            <div className="text-xs text-[#E4C99A] font-medium flex items-center gap-1 mb-1">
+                              <Sparkles className="w-3.5 h-3.5" />
+                              {lang === 'ru' ? 'Следующий шаг (гипотеза)' : 'Next Step (Hypothesis)'}
+                            </div>
+                            <div className="text-xs text-gray-200">
+                              {lang === 'ru' ? project.next_step_ru : project.next_step_en}
+                            </div>
+                          </div>
+                        )}
+
+                        {project.sources?.length > 0 && (
+                          <div>
+                            <div className="text-xs uppercase tracking-wider text-gray-400 mb-2">
+                              {lang === 'ru' ? 'Источники и доказательства' : 'Sources & Evidence'}
+                            </div>
+                            <div className="space-y-2">
+                              {project.sources.map((s) => (
+                                <a
+                                  key={s.id}
+                                  href={s.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="block bg-[#101216] p-3 rounded-xl border border-[#242934] hover:border-[#E4C99A]/50 transition"
+                                >
+                                  <div className="flex items-center justify-between text-xs text-[#E4C99A] mb-1">
+                                    <span>{s.publisher || s.source_type}</span>
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </div>
+                                  <div className="text-xs text-gray-300">{s.claim}</div>
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })
+            )}
+          </div>
+        )}
+
+        {tab === 'profile' && profile && (
+          <div className="space-y-5">
+            <h1 className="text-2xl font-semibold">{lang === 'ru' ? 'Ваш профиль' : 'Your Profile'}</h1>
+
+            <div className="bg-[#161920] border border-[#242934] rounded-2xl p-4 space-y-4">
+              <div>
+                <div className="text-xs text-gray-400">{lang === 'ru' ? 'Аккаунт' : 'Account'}</div>
+                <div className="text-sm font-medium mt-0.5">{profile.email}</div>
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-2">
+                  {lang === 'ru' ? 'Категории закупок (фильтруют ленту)' : 'Procurement Categories'}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {CATEGORIES.map((cat) => {
+                    const active = (profile.categories || []).includes(cat.id)
+                    return (
+                      <button
+                        key={cat.id}
+                        onClick={() => saveProfile({ categories: toggleArrayItem(profile.categories, cat.id) })}
+                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition ${
+                          active
+                            ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
+                            : 'bg-[#101216] border-[#242934] text-gray-300'
+                        }`}
+                      >
+                        <span>{cat[lang]}</span>
+                        {active && <Check className="w-3.5 h-3.5" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <button
+                onClick={() => supabase.auth.signOut()}
+                className="w-full py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-medium flex items-center justify-center gap-2"
+              >
+                <LogOut className="w-4 h-4" />
+                {lang === 'ru' ? 'Выйти из аккаунта' : 'Sign Out'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ВКЛАДКА АДМИНКИ: ЧЕРНОВИКИ + RSS + РУЧНОЙ СИГНАЛ */}
+        {tab === 'admin' && (
+          <div className="space-y-6">
+            {/* Блок 1: Черновики на модерации */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs text-[#E4C99A] uppercase tracking-wider">Модерация</div>
+                  <h1 className="text-xl font-semibold mt-0.5">
+                    Черновики ({draftProjects.length})
+                  </h1>
+                </div>
+                <button
+                  onClick={handleRunRss}
+                  disabled={rssLoading}
+                  className="px-3 py-2 rounded-xl bg-[#161920] border border-[#E4C99A]/50 text-[#E4C99A] text-xs font-medium flex items-center gap-1.5 hover:bg-[#E4C99A]/10 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${rssLoading ? 'animate-spin' : ''}`} />
+                  {rssLoading ? 'Собираю...' : 'Собрать RSS сейчас'}
+                </button>
+              </div>
+
+              {rssResult && (
+                <div className="bg-[#161920] border border-[#242934] rounded-xl p-3 text-xs text-gray-300">
+                  {rssResult.error
+                    ? `Ошибка RSS: ${rssResult.error}`
+                    : `Проверено: ${rssResult.checked}, новых сохранено: ${rssResult.saved}, пропущено дублей: ${rssResult.skipped}`}
+                </div>
+              )}
+
+              {draftProjects.length === 0 ? (
+                <div className="bg-[#161920] border border-[#242934] rounded-2xl p-5 text-center text-xs text-gray-400">
+                  Новых черновиков нет. Нажми «Собрать RSS сейчас» или добавь новость вручную ниже.
+                </div>
+              ) : (
+                draftProjects.map((draft) => (
+                  <div key={draft.id} className="bg-[#161920] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 uppercase">
+                          Draft · {draft.stage}
+                        </span>
+                        <h3 className="text-base font-semibold text-white mt-1">{draft.canonical_name}</h3>
+                        <div className="text-xs text-gray-400">{draft.address || draft.city}</div>
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-300 leading-relaxed">
+                      {lang === 'ru' ? draft.summary_ru : draft.summary_en}
+                    </p>
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        onClick={() => handlePublish(draft.id)}
+                        className="flex-1 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-emerald-500/30"
+                      >
+                        <Check className="w-4 h-4" /> Опубликовать в Радар
+                      </button>
+                      <button
+                        onClick={() => handleDeleteProject(draft.id)}
+                        className="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs hover:bg-red-500/20"
+                        title="Удалить"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Блок 2: Ручное добавление новости */}
+            <div className="space-y-3 pt-2 border-t border-[#242934]">
+              <h2 className="text-lg font-semibold">Добавить новость вручную</h2>
+              <form onSubmit={handleAnalyzeSignal} className="bg-[#161920] border border-[#242934] rounded-2xl p-4 space-y-4">
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">URL источника</label>
+                  <input
+                    type="url"
+                    required
+                    value={sigUrl}
+                    onChange={(e) => setSigUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-sm outline-none focus:border-[#E4C99A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Тип источника</label>
+                  <select
+                    value={sigType}
+                    onChange={(e) => setSigType(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-sm outline-none"
+                  >
+                    <option value="news">СМИ / Новость</option>
+                    <option value="instagram">Instagram</option>
+                    <option value="youtube">YouTube / Интервью</option>
+                    <option value="registry">Реестр планирования</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Текст новости или поста</label>
+                  <textarea
+                    required
+                    rows={5}
+                    value={sigText}
+                    onChange={(e) => setSigText(e.target.value)}
+                    placeholder="Вставьте сюда текст..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-sm outline-none focus:border-[#E4C99A]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={sigLoading}
+                  className="w-full py-2.5 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {sigLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  {sigLoading ? 'Агент анализирует...' : 'Разобрать через ИИ-агента'}
+                </button>
+              </form>
+
+              {sigResult && (
+                <div className="bg-[#161920] border border-[#242934] rounded-2xl p-4 text-xs">
+                  {sigResult.error ? (
+                    <div className="text-red-400">Ошибка: {sigResult.error}</div>
+                  ) : sigResult.saved ? (
+                    <div className="text-emerald-300">
+                      Готово! Карточка «{sigResult.data?.project?.canonical_name}» появилась в черновиках выше.
+                    </div>
+                  ) : (
+                    <div className="text-amber-300">Агент отклонил новость: {sigResult.reason}</div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+
+      <nav className="fixed bottom-0 inset-x-0 bg-[#161920]/95 backdrop-blur border-t border-[#242934]">
+        <div className="max-w-2xl mx-auto grid grid-cols-4 h-16">
+          {[
+            { id: 'radar', icon: Radar, ru: 'Радар', en: 'Radar' },
+            { id: 'watchlist', icon: Bookmark, ru: 'Избранное', en: 'Saved' },
+            { id: 'profile', icon: User, ru: 'Профиль', en: 'Profile' },
+            { id: 'admin', icon: PlusCircle, ru: `Админ (${draftProjects.length})`, en: `Admin (${draftProjects.length})` },
+          ].map((item) => {
+            const Icon = item.icon
+            const active = tab === item.id
+            return (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                className={`flex flex-col items-center justify-center gap-1 text-[11px] transition ${
+                  active ? 'text-[#E4C99A]' : 'text-gray-400'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{item[lang]}</span>
+              </button>
+            )
+          })}
+        </div>
+      </nav>
+    </div>
+  )
+}
