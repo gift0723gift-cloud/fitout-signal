@@ -17,6 +17,8 @@ import {
   Loader2,
   Trash2,
   RefreshCw,
+  ArrowRight,
+  ArrowLeft,
 } from 'lucide-react'
 
 const CATEGORIES = [
@@ -25,6 +27,7 @@ const CATEGORIES = [
   { id: 'fitout', ru: 'Отделка / Fit-out', en: 'Fit-out' },
   { id: 'signage', ru: 'Вывески и навигация', en: 'Signage' },
   { id: 'decor', ru: 'Декор', en: 'Decor' },
+  { id: 'mep', ru: 'Инженерия / MEP', en: 'MEP / Engineering' },
 ]
 
 const STAGES = [
@@ -33,6 +36,48 @@ const STAGES = [
   { id: 'S2', ru: 'S2 · Аренда / проект', en: 'S2 · Lease / Design' },
   { id: 'S3', ru: 'S3 · Тендер / стройка', en: 'S3 · Tender / Fit-out' },
   { id: 'S4', ru: 'S4 · Предоткрытие', en: 'S4 · Pre-opening' },
+]
+
+const BUSINESS_ROLES = [
+  { id: 'manufacturer', ru: 'Производитель', en: 'Manufacturer' },
+  { id: 'distributor', ru: 'Дистрибьютор / поставщик', en: 'Distributor / Supplier' },
+  { id: 'general_contractor', ru: 'Генподрядчик', en: 'General Contractor' },
+  { id: 'subcontractor', ru: 'Субподрядчик', en: 'Subcontractor' },
+  { id: 'design_studio', ru: 'Дизайн-студия / комплектатор', en: 'Design Studio / FF&E' },
+]
+
+const VENUE_TYPES = [
+  { id: 'hospitality', ru: 'Рестораны и бары', en: 'Restaurants & Bars' },
+  { id: 'hotels', ru: 'Отели', en: 'Hotels' },
+  { id: 'offices', ru: 'Офисы', en: 'Offices' },
+  { id: 'retail', ru: 'Ритейл и бутики', en: 'Retail & Boutiques' },
+]
+
+const BUDGET_RANGES = [
+  { id: 'under_20k', ru: 'До £20k', en: 'Under £20k' },
+  { id: '20k_100k', ru: '£20k – £100k', en: '£20k – £100k' },
+  { id: '100k_500k', ru: '£100k – £500k', en: '£100k – £500k' },
+  { id: 'over_500k', ru: 'От £500k+', en: '£500k+' },
+]
+
+const PRICE_SEGMENTS = [
+  { id: 'economy', ru: 'Эконом / масс-маркет', en: 'Economy / Mass' },
+  { id: 'mid', ru: 'Средний сегмент', en: 'Mid-market' },
+  { id: 'premium', ru: 'Премиум и люкс', en: 'Premium & Luxury' },
+]
+
+const GEOGRAPHIES = [
+  { id: 'london', ru: 'Только Лондон', en: 'London only' },
+  { id: 'uk', ru: 'Вся Великобритания', en: 'All UK' },
+  { id: 'europe', ru: 'Великобритания и Европа', en: 'UK & Europe' },
+]
+
+const STRENGTHS = [
+  { id: 'custom', ru: 'Кастомное производство', en: 'Bespoke / Custom' },
+  { id: 'fast_delivery', ru: 'Быстрые сроки / склад', en: 'Fast lead times / Stock' },
+  { id: 'competitive_price', ru: 'Конкурентная цена', en: 'Competitive pricing' },
+  { id: 'turnkey', ru: 'Монтаж «под ключ»', en: 'Turnkey installation' },
+  { id: 'eco_certified', ru: 'Эко-материалы / сертификаты', en: 'Eco / Certified' },
 ]
 
 const ROLES_LABEL = {
@@ -57,6 +102,8 @@ export default function App() {
   const [profile, setProfile] = useState(null)
   const [lang, setLang] = useState('ru')
   const [tab, setTab] = useState('radar')
+  const [onboardingStep, setOnboardingStep] = useState(1)
+  const [profileSavedToast, setProfileSavedToast] = useState(false)
 
   const [projects, setProjects] = useState([])
   const [watchlist, setWatchlist] = useState([])
@@ -129,15 +176,24 @@ export default function App() {
     }
   }
 
-  async function saveProfile(updates) {
+  async function saveProfile(updates, showToast = false) {
     if (!session?.user) return
     const next = { ...profile, ...updates, updated_at: new Date().toISOString() }
     setProfile(next)
     await supabase.from('profiles').update(updates).eq('id', session.user.id)
+    if (showToast) {
+      setProfileSavedToast(true)
+      setTimeout(() => setProfileSavedToast(false), 2000)
+    }
+  }
+
+  function updateLocalProfile(updates) {
+    setProfile((prev) => ({ ...prev, ...updates }))
   }
 
   function toggleArrayItem(arr = [], item) {
-    return arr.includes(item) ? arr.filter((i) => i !== item) : [...arr, item]
+    const safeArr = arr || []
+    return safeArr.includes(item) ? safeArr.filter((i) => i !== item) : [...safeArr, item]
   }
 
   async function toggleWatchlist(projectId) {
@@ -211,6 +267,7 @@ export default function App() {
     )
   }
 
+  // 1. ЭКРАН ВХОДА / РЕГИСТРАЦИИ
   if (!session) {
     return (
       <div className="min-h-screen bg-[#101216] text-gray-100 flex items-center justify-center p-4">
@@ -279,74 +336,335 @@ export default function App() {
     )
   }
 
+  // 2. ПОШАГОВАЯ АНКЕТА ОНБОРДИНГА (4 ШАГА)
   if (profile && !profile.onboarding_completed) {
     return (
       <div className="min-h-screen bg-[#101216] text-gray-100 flex items-center justify-center p-4">
         <div className="w-full max-w-lg bg-[#161920] border border-[#242934] rounded-2xl p-6 space-y-6">
-          <div>
-            <div className="text-xs tracking-widest text-[#E4C99A] uppercase font-semibold">
-              {lang === 'ru' ? 'Настройка радара' : 'Radar Setup'}
+          {/* Прогресс-бар */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="tracking-widest text-[#E4C99A] uppercase font-semibold">
+                {lang === 'ru' ? `Настройка ИИ-аналитика · Шаг ${onboardingStep} из 4` : `AI Analyst Setup · Step ${onboardingStep} of 4`}
+              </span>
+              <button
+                onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')}
+                className="px-2 py-0.5 rounded bg-[#101216] border border-[#242934] text-[#E4C99A]"
+              >
+                {lang.toUpperCase()}
+              </button>
             </div>
-            <h1 className="text-2xl font-semibold mt-1">
-              {lang === 'ru' ? 'Чем занимается ваша компания?' : 'What does your company supply?'}
-            </h1>
-          </div>
-
-          <div>
-            <div className="text-xs text-gray-400 mb-2 uppercase tracking-wider">
-              {lang === 'ru' ? '1. Категории закупок' : '1. Procurement Categories'}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {CATEGORIES.map((cat) => {
-                const active = (profile.categories || []).includes(cat.id)
-                return (
-                  <button
-                    key={cat.id}
-                    onClick={() => saveProfile({ categories: toggleArrayItem(profile.categories, cat.id) })}
-                    className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm transition ${
-                      active
-                        ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
-                        : 'bg-[#101216] border-[#242934] text-gray-300'
-                    }`}
-                  >
-                    <span>{cat[lang]}</span>
-                    {active && <Check className="w-4 h-4" />}
-                  </button>
-                )
-              })}
+            <div className="grid grid-cols-4 gap-1.5">
+              {[1, 2, 3, 4].map((s) => (
+                <div
+                  key={s}
+                  className={`h-1 rounded-full transition ${s <= onboardingStep ? 'bg-[#E4C99A]' : 'bg-[#242934]'}`}
+                />
+              ))}
             </div>
           </div>
 
-          <div>
-            <div className="text-xs text-gray-400 mb-2 uppercase tracking-wider">
-              {lang === 'ru' ? '2. Интересующие стадии' : '2. Target Stages'}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {STAGES.map((st) => {
-                const active = (profile.stages || []).includes(st.id)
-                return (
-                  <button
-                    key={st.id}
-                    onClick={() => saveProfile({ stages: toggleArrayItem(profile.stages, st.id) })}
-                    className={`px-3 py-1.5 rounded-lg border text-xs transition ${
-                      active
-                        ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
-                        : 'bg-[#101216] border-[#242934] text-gray-400'
-                    }`}
-                  >
-                    {st[lang]}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          {/* ШАГ 1: Профиль и фокус */}
+          {onboardingStep === 1 && (
+            <div className="space-y-4">
+              <div>
+                <h1 className="text-xl font-semibold">
+                  {lang === 'ru' ? 'Профиль вашей компании' : 'Your Company Profile'}
+                </h1>
+                <p className="text-xs text-gray-400 mt-1">
+                  {lang === 'ru' ? 'Поможет ассистенту отбирать только релевантные объекты.' : 'Helps the AI filter only relevant projects.'}
+                </p>
+              </div>
 
-          <button
-            onClick={() => saveProfile({ onboarding_completed: true })}
-            className="w-full py-3 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-sm hover:opacity-90 transition"
-          >
-            {lang === 'ru' ? 'Открыть персональный радар →' : 'Open My Radar →'}
-          </button>
+              <div>
+                <label className="block text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Название компании' : 'Company Name'}</label>
+                <input
+                  type="text"
+                  value={profile.company_name || ''}
+                  onChange={(e) => updateLocalProfile({ company_name: e.target.value })}
+                  placeholder={lang === 'ru' ? 'Например: Lumina Bespoke Ltd' : 'e.g. Lumina Bespoke Ltd'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#101216] border border-[#242934] focus:border-[#E4C99A] outline-none text-sm"
+                />
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Ваша роль на рынке' : 'Your Business Role'}</div>
+                <div className="flex flex-wrap gap-2">
+                  {BUSINESS_ROLES.map((r) => {
+                    const active = profile.business_role === r.id
+                    return (
+                      <button
+                        key={r.id}
+                        onClick={() => updateLocalProfile({ business_role: r.id })}
+                        className={`px-3 py-1.5 rounded-lg border text-xs transition ${
+                          active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                        }`}
+                      >
+                        {r[lang]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Категории закупок' : 'Procurement Categories'}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {CATEGORIES.map((cat) => {
+                    const active = (profile.categories || []).includes(cat.id)
+                    return (
+                      <button
+                        key={cat.id}
+                        onClick={() => updateLocalProfile({ categories: toggleArrayItem(profile.categories, cat.id) })}
+                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition ${
+                          active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                        }`}
+                      >
+                        <span>{cat[lang]}</span>
+                        {active && <Check className="w-3.5 h-3.5" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Типы объектов' : 'Venue Types'}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {VENUE_TYPES.map((v) => {
+                    const active = (profile.venue_types || []).includes(v.id)
+                    return (
+                      <button
+                        key={v.id}
+                        onClick={() => updateLocalProfile({ venue_types: toggleArrayItem(profile.venue_types, v.id) })}
+                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition ${
+                          active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                        }`}
+                      >
+                        <span>{v[lang]}</span>
+                        {active && <Check className="w-3.5 h-3.5" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ШАГ 2: Экономика и рентабельность */}
+          {onboardingStep === 2 && (
+            <div className="space-y-4">
+              <div>
+                <h1 className="text-xl font-semibold">
+                  {lang === 'ru' ? 'Экономика и масштаб' : 'Economics & Scale'}
+                </h1>
+                <p className="text-xs text-gray-400 mt-1">
+                  {lang === 'ru' ? 'По этим параметрам ИИ будет оценивать рентабельность проектов для вас.' : 'Used by the AI to assess project profitability for you.'}
+                </p>
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Комфортный чек / бюджет поставки' : 'Target Deal Size'}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {BUDGET_RANGES.map((b) => {
+                    const active = profile.budget_range === b.id
+                    return (
+                      <button
+                        key={b.id}
+                        onClick={() => updateLocalProfile({ budget_range: b.id })}
+                        className={`px-3 py-2.5 rounded-xl border text-xs transition ${
+                          active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                        }`}
+                      >
+                        {b[lang]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Ценовой сегмент' : 'Price Segment'}</div>
+                <div className="flex flex-wrap gap-2">
+                  {PRICE_SEGMENTS.map((p) => {
+                    const active = profile.price_segment === p.id
+                    return (
+                      <button
+                        key={p.id}
+                        onClick={() => updateLocalProfile({ price_segment: p.id })}
+                        className={`px-3 py-2 rounded-xl border text-xs transition ${
+                          active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                        }`}
+                      >
+                        {p[lang]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'География работы' : 'Geography'}</div>
+                <div className="flex flex-wrap gap-2">
+                  {GEOGRAPHIES.map((g) => {
+                    const active = (profile.geography || 'london') === g.id
+                    return (
+                      <button
+                        key={g.id}
+                        onClick={() => updateLocalProfile({ geography: g.id })}
+                        className={`px-3 py-2 rounded-xl border text-xs transition ${
+                          active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                        }`}
+                      >
+                        {g[lang]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Интересующие стадии' : 'Target Stages'}</div>
+                <div className="flex flex-wrap gap-2">
+                  {STAGES.map((st) => {
+                    const active = (profile.stages || []).includes(st.id)
+                    return (
+                      <button
+                        key={st.id}
+                        onClick={() => updateLocalProfile({ stages: toggleArrayItem(profile.stages, st.id) })}
+                        className={`px-3 py-1.5 rounded-lg border text-xs transition ${
+                          active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-400'
+                        }`}
+                      >
+                        {st[lang]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ШАГ 3: Сильные стороны */}
+          {onboardingStep === 3 && (
+            <div className="space-y-4">
+              <div>
+                <h1 className="text-xl font-semibold">
+                  {lang === 'ru' ? 'Ваши сильные стороны' : 'Your Key Strengths'}
+                </h1>
+                <p className="text-xs text-gray-400 mt-1">
+                  {lang === 'ru' ? 'ИИ будет использовать это, чтобы подбирать точный угол подачи в первом письме.' : 'The AI will use this to craft your entry angle and pitch.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {STRENGTHS.map((s) => {
+                  const active = (profile.strengths || []).includes(s.id)
+                  return (
+                    <button
+                      key={s.id}
+                      onClick={() => updateLocalProfile({ strengths: toggleArrayItem(profile.strengths, s.id) })}
+                      className={`px-3 py-2 rounded-xl border text-xs transition flex items-center gap-1.5 ${
+                        active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                      }`}
+                    >
+                      <span>{s[lang]}</span>
+                      {active && <Check className="w-3.5 h-3.5" />}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-400 mb-1.5">
+                  {lang === 'ru' ? 'Коротко о вас (1–2 предложения)' : 'Short pitch about your company'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={profile.company_bio || ''}
+                  onChange={(e) => updateLocalProfile({ company_bio: e.target.value })}
+                  placeholder={lang === 'ru'
+                    ? 'Например: Производим архитектурный свет на заказ для бутик-отелей и ресторанов, срок поставки 4 недели.'
+                    : 'e.g. We manufacture bespoke architectural lighting for boutique hotels with a 4-week lead time.'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#101216] border border-[#242934] focus:border-[#E4C99A] outline-none text-sm"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ШАГ 4: Сеть связей и стоп-факторы */}
+          {onboardingStep === 4 && (
+            <div className="space-y-4">
+              <div>
+                <h1 className="text-xl font-semibold">
+                  {lang === 'ru' ? 'Ваши связи и стоп-факторы' : 'Network & Stop-Factors'}
+                </h1>
+                <p className="text-xs text-gray-400 mt-1">
+                  {lang === 'ru' ? 'Если знакомая студия или оператор всплывёт в новом проекте, мы сразу подсветим тёплый вход.' : 'If a known studio or operator appears in a new project, we will highlight a warm entry.'}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-400 mb-1.5">
+                  {lang === 'ru' ? 'С кем уже работали (через запятую)' : 'Past clients / partners (comma-separated)'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={profile.known_contacts || ''}
+                  onChange={(e) => updateLocalProfile({ known_contacts: e.target.value })}
+                  placeholder={lang === 'ru'
+                    ? 'Например: Soho House, Martin Brudnizki, ISG, Fettle Design'
+                    : 'e.g. Soho House, Martin Brudnizki, ISG, Fettle Design'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#101216] border border-[#242934] focus:border-[#E4C99A] outline-none text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-400 mb-1.5">
+                  {lang === 'ru' ? 'Стоп-факторы (что отсеивать)' : 'Stop-factors (what to skip)'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={profile.stop_factors || ''}
+                  onChange={(e) => updateLocalProfile({ stop_factors: e.target.value })}
+                  placeholder={lang === 'ru'
+                    ? 'Например: Не берём маленькие кофейни и проекты без дизайн-студии'
+                    : 'e.g. Skip small coffee shops and projects without an interior studio'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#101216] border border-[#242934] focus:border-[#E4C99A] outline-none text-sm"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Кнопки навигации анкеты */}
+          <div className="flex gap-2 pt-2">
+            {onboardingStep > 1 && (
+              <button
+                onClick={() => setOnboardingStep(onboardingStep - 1)}
+                className="px-4 py-3 rounded-xl bg-[#101216] border border-[#242934] text-gray-300 text-sm flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-4 h-4" /> {lang === 'ru' ? 'Назад' : 'Back'}
+              </button>
+            )}
+            {onboardingStep < 4 ? (
+              <button
+                onClick={() => {
+                  saveProfile(profile)
+                  setOnboardingStep(onboardingStep + 1)
+                }}
+                className="flex-1 py-3 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-sm flex items-center justify-center gap-1.5 hover:opacity-90 transition"
+              >
+                {lang === 'ru' ? 'Далее' : 'Next'} <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                onClick={() => saveProfile({ ...profile, onboarding_completed: true })}
+                className="flex-1 py-3 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-sm hover:opacity-90 transition"
+              >
+                {lang === 'ru' ? 'Сохранить и открыть радар →' : 'Save & Open Radar →'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     )
@@ -389,6 +707,7 @@ export default function App() {
       </header>
 
       <main className="max-w-2xl mx-auto px-4 pt-5">
+        {/* РАДАР И ИЗБРАННОЕ */}
         {(tab === 'radar' || tab === 'watchlist') && (
           <div className="space-y-4">
             <div className="flex items-end justify-between">
@@ -602,63 +921,211 @@ export default function App() {
           </div>
         )}
 
+        {/* РАСШИРЕННЫЙ ЛИЧНЫЙ КАБИНЕТ / ПРОФИЛЬ */}
         {tab === 'profile' && profile && (
           <div className="space-y-5">
-            <h1 className="text-2xl font-semibold">{lang === 'ru' ? 'Ваш профиль' : 'Your Profile'}</h1>
-
-            <div className="bg-[#161920] border border-[#242934] rounded-2xl p-4 space-y-4">
+            <div className="flex items-center justify-between">
               <div>
-                <div className="text-xs text-gray-400">{lang === 'ru' ? 'Аккаунт' : 'Account'}</div>
-                <div className="text-sm font-medium mt-0.5">{profile.email}</div>
+                <div className="text-xs text-[#E4C99A] uppercase tracking-wider">
+                  {lang === 'ru' ? 'Бизнес-профиль для ИИ' : 'AI Business Profile'}
+                </div>
+                <h1 className="text-2xl font-semibold mt-0.5">{lang === 'ru' ? 'Личный кабинет' : 'Your Profile'}</h1>
+              </div>
+              {profileSavedToast && (
+                <span className="text-xs px-3 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  {lang === 'ru' ? 'Сохранено ✓' : 'Saved ✓'}
+                </span>
+              )}
+            </div>
+
+            <div className="bg-[#161920] border border-[#242934] rounded-2xl p-4 space-y-5">
+              <div className="flex items-center justify-between pb-3 border-b border-[#242934]">
+                <div>
+                  <div className="text-xs text-gray-400">Email</div>
+                  <div className="text-sm font-medium">{profile.email}</div>
+                </div>
+                <button
+                  onClick={() => supabase.auth.signOut()}
+                  className="px-3 py-1.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-medium flex items-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  {lang === 'ru' ? 'Выйти' : 'Sign Out'}
+                </button>
               </div>
 
-              <div>
-                <div className="text-xs text-gray-400 mb-2">
-                  {lang === 'ru' ? 'Категории закупок (фильтруют ленту)' : 'Procurement Categories'}
+              {/* Название и роль */}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Название компании' : 'Company Name'}</label>
+                  <input
+                    type="text"
+                    value={profile.company_name || ''}
+                    onChange={(e) => updateLocalProfile({ company_name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-sm outline-none focus:border-[#E4C99A]"
+                  />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {CATEGORIES.map((cat) => {
-                    const active = (profile.categories || []).includes(cat.id)
-                    return (
+                <div>
+                  <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Роль на рынке' : 'Business Role'}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BUSINESS_ROLES.map((r) => (
                       <button
-                        key={cat.id}
-                        onClick={() => saveProfile({ categories: toggleArrayItem(profile.categories, cat.id) })}
-                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition ${
-                          active
+                        key={r.id}
+                        onClick={() => updateLocalProfile({ business_role: r.id })}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+                          profile.business_role === r.id
                             ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]'
-                            : 'bg-[#101216] border-[#242934] text-gray-300'
+                            : 'bg-[#101216] border-[#242934] text-gray-400'
                         }`}
                       >
-                        <span>{cat[lang]}</span>
-                        {active && <Check className="w-3.5 h-3.5" />}
+                        {r[lang]}
                       </button>
-                    )
-                  })}
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Категории и типы объектов */}
+              <div className="space-y-3">
+                <div>
+                  <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Категории закупок' : 'Categories'}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CATEGORIES.map((cat) => {
+                      const active = (profile.categories || []).includes(cat.id)
+                      return (
+                        <button
+                          key={cat.id}
+                          onClick={() => updateLocalProfile({ categories: toggleArrayItem(profile.categories, cat.id) })}
+                          className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                            active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                          }`}
+                        >
+                          <span>{cat[lang]}</span>
+                          {active && <Check className="w-3.5 h-3.5" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Типы объектов' : 'Venue Types'}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {VENUE_TYPES.map((v) => {
+                      const active = (profile.venue_types || []).includes(v.id)
+                      return (
+                        <button
+                          key={v.id}
+                          onClick={() => updateLocalProfile({ venue_types: toggleArrayItem(profile.venue_types, v.id) })}
+                          className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                            active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-300'
+                          }`}
+                        >
+                          <span>{v[lang]}</span>
+                          {active && <Check className="w-3.5 h-3.5" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Экономика */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Комфортный чек' : 'Deal Size'}</label>
+                  <select
+                    value={profile.budget_range || ''}
+                    onChange={(e) => updateLocalProfile({ budget_range: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-xs outline-none"
+                  >
+                    <option value="">—</option>
+                    {BUDGET_RANGES.map((b) => <option key={b.id} value={b.id}>{b[lang]}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Сегмент' : 'Segment'}</label>
+                  <select
+                    value={profile.price_segment || ''}
+                    onChange={(e) => updateLocalProfile({ price_segment: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-xs outline-none"
+                  >
+                    <option value="">—</option>
+                    {PRICE_SEGMENTS.map((p) => <option key={p.id} value={p.id}>{p[lang]}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              {/* Сильные стороны и описание */}
+              <div className="space-y-3">
+                <div>
+                  <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Сильные стороны' : 'Strengths'}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STRENGTHS.map((s) => {
+                      const active = (profile.strengths || []).includes(s.id)
+                      return (
+                        <button
+                          key={s.id}
+                          onClick={() => updateLocalProfile({ strengths: toggleArrayItem(profile.strengths, s.id) })}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+                            active ? 'bg-[#E4C99A]/15 border-[#E4C99A] text-[#E4C99A]' : 'bg-[#101216] border-[#242934] text-gray-400'
+                          }`}
+                        >
+                          {s[lang]}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Коротко о компании' : 'About Company'}</label>
+                  <textarea
+                    rows={2}
+                    value={profile.company_bio || ''}
+                    onChange={(e) => updateLocalProfile({ company_bio: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-xs outline-none focus:border-[#E4C99A]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'С кем уже работали (для поиска связей)' : 'Known Partners / Clients'}</label>
+                  <textarea
+                    rows={2}
+                    value={profile.known_contacts || ''}
+                    onChange={(e) => updateLocalProfile({ known_contacts: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-xs outline-none focus:border-[#E4C99A]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Стоп-факторы' : 'Stop-factors'}</label>
+                  <textarea
+                    rows={2}
+                    value={profile.stop_factors || ''}
+                    onChange={(e) => updateLocalProfile({ stop_factors: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#101216] border border-[#242934] text-xs outline-none focus:border-[#E4C99A]"
+                  />
                 </div>
               </div>
 
               <button
-                onClick={() => supabase.auth.signOut()}
-                className="w-full py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-medium flex items-center justify-center gap-2"
+                onClick={() => saveProfile(profile, true)}
+                className="w-full py-2.5 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-sm hover:opacity-90 transition"
               >
-                <LogOut className="w-4 h-4" />
-                {lang === 'ru' ? 'Выйти из аккаунта' : 'Sign Out'}
+                {lang === 'ru' ? 'Сохранить профиль' : 'Save Profile'}
               </button>
             </div>
           </div>
         )}
 
-        {/* ВКЛАДКА АДМИНКИ: ЧЕРНОВИКИ + RSS + РУЧНОЙ СИГНАЛ */}
+        {/* АДМИНКА */}
         {tab === 'admin' && (
           <div className="space-y-6">
-            {/* Блок 1: Черновики на модерации */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-xs text-[#E4C99A] uppercase tracking-wider">Модерация</div>
-                  <h1 className="text-xl font-semibold mt-0.5">
-                    Черновики ({draftProjects.length})
-                  </h1>
+                  <h1 className="text-xl font-semibold mt-0.5">Черновики ({draftProjects.length})</h1>
                 </div>
                 <button
                   onClick={handleRunRss}
@@ -685,14 +1152,12 @@ export default function App() {
               ) : (
                 draftProjects.map((draft) => (
                   <div key={draft.id} className="bg-[#161920] border border-amber-500/30 rounded-2xl p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 uppercase">
-                          Draft · {draft.stage}
-                        </span>
-                        <h3 className="text-base font-semibold text-white mt-1">{draft.canonical_name}</h3>
-                        <div className="text-xs text-gray-400">{draft.address || draft.city}</div>
-                      </div>
+                    <div>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 uppercase">
+                        Draft · {draft.stage}
+                      </span>
+                      <h3 className="text-base font-semibold text-white mt-1">{draft.canonical_name}</h3>
+                      <div className="text-xs text-gray-400">{draft.address || draft.city}</div>
                     </div>
                     <p className="text-xs text-gray-300 leading-relaxed">
                       {lang === 'ru' ? draft.summary_ru : draft.summary_en}
@@ -707,7 +1172,6 @@ export default function App() {
                       <button
                         onClick={() => handleDeleteProject(draft.id)}
                         className="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs hover:bg-red-500/20"
-                        title="Удалить"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -717,7 +1181,6 @@ export default function App() {
               )}
             </div>
 
-            {/* Блок 2: Ручное добавление новости */}
             <div className="space-y-3 pt-2 border-t border-[#242934]">
               <h2 className="text-lg font-semibold">Добавить новость вручную</h2>
               <form onSubmit={handleAnalyzeSignal} className="bg-[#161920] border border-[#242934] rounded-2xl p-4 space-y-4">
