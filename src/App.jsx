@@ -19,6 +19,10 @@ import {
   RefreshCw,
   ArrowRight,
   ArrowLeft,
+  TrendingUp,
+  Target,
+  Flame,
+  ListChecks,
 } from 'lucide-react'
 
 const CATEGORIES = [
@@ -96,6 +100,12 @@ const STATUS_BADGE = {
   CONFLICTED: { ru: 'В проверке', en: 'Conflicted', cls: 'bg-red-500/15 text-red-300 border-red-500/30' },
 }
 
+function getScoreBadgeClass(score) {
+  if (score >= 75) return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+  if (score >= 45) return 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+  return 'bg-red-500/15 text-red-300 border-red-500/30'
+}
+
 export default function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -107,6 +117,10 @@ export default function App() {
 
   const [projects, setProjects] = useState([])
   const [watchlist, setWatchlist] = useState([])
+  const [insights, setInsights] = useState({}) // { [project_id]: insightObject }
+  const [analyzingId, setAnalyzingId] = useState(null)
+  const [analyzeError, setAnalyzeError] = useState({})
+
   const [onlyMyInterests, setOnlyMyInterests] = useState(false)
   const [stageFilter, setStageFilter] = useState('ALL')
   const [expandedId, setExpandedId] = useState(null)
@@ -147,10 +161,11 @@ export default function App() {
   }, [session])
 
   async function loadUserData(userId) {
-    const [{ data: prof }, { data: projs }, { data: watch }] = await Promise.all([
+    const [{ data: prof }, { data: projs }, { data: watch }, { data: ins }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).single(),
       supabase.from('projects').select('*, project_roles(*), sources(*)').order('created_at', { ascending: false }),
       supabase.from('watchlist').select('project_id').eq('user_id', userId),
+      supabase.from('user_project_insights').select('*').eq('user_id', userId),
     ])
 
     if (prof) {
@@ -159,6 +174,31 @@ export default function App() {
     }
     if (projs) setProjects(projs)
     if (watch) setWatchlist(watch.map((w) => w.project_id))
+    if (ins) {
+      const map = {}
+      ins.forEach((item) => {
+        map[item.project_id] = item
+      })
+      setInsights(map)
+    }
+  }
+
+  async function handleAnalyzeForUser(projectId) {
+    if (!session?.user) return
+    setAnalyzingId(projectId)
+    setAnalyzeError((prev) => ({ ...prev, [projectId]: null }))
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-for-user', {
+        body: { project_id: projectId, user_id: session.user.id },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(data.error)
+      setInsights((prev) => ({ ...prev, [projectId]: data }))
+    } catch (err) {
+      setAnalyzeError((prev) => ({ ...prev, [projectId]: err.message }))
+    } finally {
+      setAnalyzingId(null)
+    }
   }
 
   async function handleAuth(e) {
@@ -341,7 +381,6 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#101216] text-gray-100 flex items-center justify-center p-4">
         <div className="w-full max-w-lg bg-[#161920] border border-[#242934] rounded-2xl p-6 space-y-6">
-          {/* Прогресс-бар */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="tracking-widest text-[#E4C99A] uppercase font-semibold">
@@ -364,7 +403,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* ШАГ 1: Профиль и фокус */}
           {onboardingStep === 1 && (
             <div className="space-y-4">
               <div>
@@ -451,7 +489,6 @@ export default function App() {
             </div>
           )}
 
-          {/* ШАГ 2: Экономика и рентабельность */}
           {onboardingStep === 2 && (
             <div className="space-y-4">
               <div>
@@ -545,7 +582,6 @@ export default function App() {
             </div>
           )}
 
-          {/* ШАГ 3: Сильные стороны */}
           {onboardingStep === 3 && (
             <div className="space-y-4">
               <div>
@@ -592,7 +628,6 @@ export default function App() {
             </div>
           )}
 
-          {/* ШАГ 4: Сеть связей и стоп-факторы */}
           {onboardingStep === 4 && (
             <div className="space-y-4">
               <div>
@@ -636,7 +671,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Кнопки навигации анкеты */}
           <div className="flex gap-2 pt-2">
             {onboardingStep > 1 && (
               <button
@@ -773,6 +807,9 @@ export default function App() {
               filteredProjects.map((project) => {
                 const isSaved = watchlist.includes(project.id)
                 const isOpen = expandedId === project.id
+                const insight = insights[project.id]
+                const isAnalyzing = analyzingId === project.id
+                const errMsg = analyzeError[project.id]
 
                 return (
                   <div
@@ -785,6 +822,16 @@ export default function App() {
                           <span className="text-[11px] px-2 py-0.5 rounded bg-[#E4C99A]/15 text-[#E4C99A] font-medium">
                             {project.stage}
                           </span>
+                          {insight && (
+                            <span className={`text-[11px] px-2 py-0.5 rounded border font-medium ${getScoreBadgeClass(insight.fit_score)}`}>
+                              {insight.fit_score}% Fit
+                            </span>
+                          )}
+                          {insight?.warm_connection && (
+                            <span className="text-[11px] px-2 py-0.5 rounded border bg-orange-500/15 text-orange-300 border-orange-500/30 flex items-center gap-1">
+                              <Flame className="w-3 h-3" /> {lang === 'ru' ? 'Тёплая связь' : 'Warm link'}
+                            </span>
+                          )}
                           {project.opening_window && (
                             <span className="text-xs text-gray-400 flex items-center gap-1">
                               <Calendar className="w-3 h-3" /> {project.opening_window}
@@ -834,12 +881,110 @@ export default function App() {
                       onClick={() => setExpandedId(isOpen ? null : project.id)}
                       className="mt-3 pt-3 border-t border-[#242934] w-full flex items-center justify-between text-xs text-[#E4C99A]"
                     >
-                      <span>{isOpen ? (lang === 'ru' ? 'Скрыть детали' : 'Hide details') : (lang === 'ru' ? 'Участники, источники и следующий шаг' : 'Roles, sources & next step')}</span>
+                      <span>{isOpen ? (lang === 'ru' ? 'Скрыть детали' : 'Hide details') : (lang === 'ru' ? 'ИИ-разбор, участники и источники' : 'AI analysis, roles & sources')}</span>
                       {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </button>
 
                     {isOpen && (
                       <div className="mt-4 space-y-4 text-sm">
+                        {/* ПЕРСОНАЛЬНЫЙ ИИ-АНАЛИТИК */}
+                        <div className="bg-[#101216] border border-[#E4C99A]/30 rounded-2xl p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-xs text-[#E4C99A] font-semibold uppercase tracking-wider flex items-center gap-1.5">
+                              <Sparkles className="w-4 h-4" />
+                              {lang === 'ru' ? 'ИИ-аналитик под ваш бизнес' : 'AI Business Analyst'}
+                            </div>
+                            {insight && (
+                              <button
+                                onClick={() => handleAnalyzeForUser(project.id)}
+                                disabled={isAnalyzing}
+                                className="text-[11px] text-gray-400 hover:text-[#E4C99A] flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <RefreshCw className={`w-3 h-3 ${isAnalyzing ? 'animate-spin' : ''}`} />
+                                {lang === 'ru' ? 'Обновить' : 'Refresh'}
+                              </button>
+                            )}
+                          </div>
+
+                          {!insight ? (
+                            <div className="space-y-2">
+                              <p className="text-xs text-gray-400">
+                                {lang === 'ru'
+                                  ? 'Оценим рентабельность под ваш чек и сегмент, проверим тёплые связи и составим план захода из 3 шагов.'
+                                  : 'Assess profitability for your deal size, check warm links, and build a 3-step entry plan.'}
+                              </p>
+                              <button
+                                onClick={() => handleAnalyzeForUser(project.id)}
+                                disabled={isAnalyzing}
+                                className="w-full py-2.5 rounded-xl bg-[#E4C99A] text-[#101216] font-semibold text-xs flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-50 transition"
+                              >
+                                {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                                {isAnalyzing
+                                  ? (lang === 'ru' ? 'Анализирую под вашу анкету...' : 'Analyzing for your profile...')
+                                  : (lang === 'ru' ? 'Разобрать под мой бизнес' : 'Analyze for my business')}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="space-y-3 text-xs">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className={`px-2.5 py-1 rounded-lg border font-semibold ${getScoreBadgeClass(insight.fit_score)}`}>
+                                  {lang === 'ru' ? `Совпадение: ${insight.fit_score}%` : `Fit Score: ${insight.fit_score}%`}
+                                </span>
+                                {insight.warm_connection && (
+                                  <span className="px-2.5 py-1 rounded-lg border bg-orange-500/15 text-orange-300 border-orange-500/30 font-medium flex items-center gap-1">
+                                    <Flame className="w-3.5 h-3.5" />
+                                    {lang === 'ru' ? 'Найдена тёплая связь!' : 'Warm connection found!'}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="bg-[#161920] p-3 rounded-xl border border-[#242934] space-y-1">
+                                <div className="text-[#E4C99A] font-medium flex items-center gap-1.5">
+                                  <TrendingUp className="w-3.5 h-3.5" />
+                                  {lang === 'ru' ? 'Рентабельность и выгода' : 'Profitability & Fit'}
+                                </div>
+                                <p className="text-gray-200 leading-relaxed">
+                                  {lang === 'ru' ? insight.profitability_ru : insight.profitability_en}
+                                </p>
+                              </div>
+
+                              <div className="bg-[#161920] p-3 rounded-xl border border-[#242934] space-y-1">
+                                <div className="text-[#E4C99A] font-medium flex items-center gap-1.5">
+                                  <Target className="w-3.5 h-3.5" />
+                                  {lang === 'ru' ? 'Точка входа и контакты' : 'Entry Point & Contacts'}
+                                </div>
+                                <p className="text-gray-200 leading-relaxed">
+                                  {lang === 'ru' ? insight.entry_point_ru : insight.entry_point_en}
+                                </p>
+                              </div>
+
+                              {((lang === 'ru' ? insight.action_plan_ru : insight.action_plan_en) || []).length > 0 && (
+                                <div className="bg-[#161920] p-3 rounded-xl border border-[#242934] space-y-2">
+                                  <div className="text-[#E4C99A] font-medium flex items-center gap-1.5">
+                                    <ListChecks className="w-3.5 h-3.5" />
+                                    {lang === 'ru' ? 'План действий' : 'Action Plan'}
+                                  </div>
+                                  <ul className="space-y-1.5 text-gray-200">
+                                    {(lang === 'ru' ? insight.action_plan_ru : insight.action_plan_en).map((step, idx) => (
+                                      <li key={idx} className="flex gap-2 leading-relaxed">
+                                        <span className="text-[#E4C99A] font-semibold">{idx + 1}.</span>
+                                        <span>{step}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {errMsg && (
+                            <div className="text-xs text-red-400 bg-red-500/10 p-2.5 rounded-lg">
+                              {errMsg}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* УЧАСТНИКИ */}
                         <div>
                           <div className="text-xs uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
                             <Building2 className="w-3.5 h-3.5" />
@@ -876,18 +1021,7 @@ export default function App() {
                           </div>
                         </div>
 
-                        {(project.next_step_ru || project.next_step_en) && (
-                          <div className="bg-[#E4C99A]/10 border border-[#E4C99A]/30 rounded-xl p-3">
-                            <div className="text-xs text-[#E4C99A] font-medium flex items-center gap-1 mb-1">
-                              <Sparkles className="w-3.5 h-3.5" />
-                              {lang === 'ru' ? 'Следующий шаг (гипотеза)' : 'Next Step (Hypothesis)'}
-                            </div>
-                            <div className="text-xs text-gray-200">
-                              {lang === 'ru' ? project.next_step_ru : project.next_step_en}
-                            </div>
-                          </div>
-                        )}
-
+                        {/* ИСТОЧНИКИ */}
                         {project.sources?.length > 0 && (
                           <div>
                             <div className="text-xs uppercase tracking-wider text-gray-400 mb-2">
@@ -953,7 +1087,6 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Название и роль */}
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Название компании' : 'Company Name'}</label>
@@ -984,7 +1117,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Категории и типы объектов */}
               <div className="space-y-3">
                 <div>
                   <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Категории закупок' : 'Categories'}</div>
@@ -1029,7 +1161,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Экономика */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">{lang === 'ru' ? 'Комфортный чек' : 'Deal Size'}</label>
@@ -1055,7 +1186,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Сильные стороны и описание */}
               <div className="space-y-3">
                 <div>
                   <div className="text-xs text-gray-400 mb-1.5">{lang === 'ru' ? 'Сильные стороны' : 'Strengths'}</div>
