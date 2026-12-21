@@ -23,6 +23,10 @@ import {
   Target,
   Flame,
   ListChecks,
+  Globe,
+  Mail,
+  Copy,
+  Search,
 } from 'lucide-react'
 
 const CATEGORIES = [
@@ -106,6 +110,11 @@ function getScoreBadgeClass(score) {
   return 'bg-red-500/15 text-red-300 border-red-500/30'
 }
 
+function getLinkedInSearchUrl(orgName) {
+  const query = encodeURIComponent(`"${orgName}" (FF&E OR Procurement OR Director OR Buyer)`)
+  return `https://www.linkedin.com/search/results/people/?keywords=${query}`
+}
+
 export default function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -117,9 +126,10 @@ export default function App() {
 
   const [projects, setProjects] = useState([])
   const [watchlist, setWatchlist] = useState([])
-  const [insights, setInsights] = useState({}) // { [project_id]: insightObject }
+  const [insights, setInsights] = useState({})
   const [analyzingId, setAnalyzingId] = useState(null)
   const [analyzeError, setAnalyzeError] = useState({})
+  const [copiedId, setCopiedId] = useState(null)
 
   const [onlyMyInterests, setOnlyMyInterests] = useState(false)
   const [stageFilter, setStageFilter] = useState('ALL')
@@ -199,6 +209,13 @@ export default function App() {
     } finally {
       setAnalyzingId(null)
     }
+  }
+
+  function handleCopyEmail(projectId, text) {
+    if (!text) return
+    navigator.clipboard.writeText(text)
+    setCopiedId(projectId)
+    setTimeout(() => setCopiedId(null), 2000)
   }
 
   async function handleAuth(e) {
@@ -881,13 +898,13 @@ export default function App() {
                       onClick={() => setExpandedId(isOpen ? null : project.id)}
                       className="mt-3 pt-3 border-t border-[#242934] w-full flex items-center justify-between text-xs text-[#E4C99A]"
                     >
-                      <span>{isOpen ? (lang === 'ru' ? 'Скрыть детали' : 'Hide details') : (lang === 'ru' ? 'ИИ-разбор, участники и источники' : 'AI analysis, roles & sources')}</span>
+                      <span>{isOpen ? (lang === 'ru' ? 'Скрыть детали' : 'Hide details') : (lang === 'ru' ? 'ИИ-разбор, контакты и источники' : 'AI analysis, contacts & sources')}</span>
                       {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </button>
 
                     {isOpen && (
                       <div className="mt-4 space-y-4 text-sm">
-                        {/* ПЕРСОНАЛЬНЫЙ ИИ-АНАЛИТИК */}
+                        {/* ПЕРСОНАЛЬНЫЙ ИИ-АНАЛИТИК С ПОИСКОМ */}
                         <div className="bg-[#101216] border border-[#E4C99A]/30 rounded-2xl p-4 space-y-3">
                           <div className="flex items-center justify-between gap-2">
                             <div className="text-xs text-[#E4C99A] font-semibold uppercase tracking-wider flex items-center gap-1.5">
@@ -910,8 +927,8 @@ export default function App() {
                             <div className="space-y-2">
                               <p className="text-xs text-gray-400">
                                 {lang === 'ru'
-                                  ? 'Оценим рентабельность под ваш чек и сегмент, проверим тёплые связи и составим план захода из 3 шагов.'
-                                  : 'Assess profitability for your deal size, check warm links, and build a 3-step entry plan.'}
+                                  ? 'ИИ проверит участников через Google, оценит рентабельность под ваш чек и напишет готовое письмо для захода.'
+                                  : 'AI will search Google for contacts, assess profitability, and draft a tailored outreach email.'}
                               </p>
                               <button
                                 onClick={() => handleAnalyzeForUser(project.id)}
@@ -920,7 +937,7 @@ export default function App() {
                               >
                                 {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                                 {isAnalyzing
-                                  ? (lang === 'ru' ? 'Анализирую под вашу анкету...' : 'Analyzing for your profile...')
+                                  ? (lang === 'ru' ? 'Ищу контакты и анализирую...' : 'Searching & analyzing...')
                                   : (lang === 'ru' ? 'Разобрать под мой бизнес' : 'Analyze for my business')}
                               </button>
                             </div>
@@ -938,6 +955,7 @@ export default function App() {
                                 )}
                               </div>
 
+                              {/* Рентабельность */}
                               <div className="bg-[#161920] p-3 rounded-xl border border-[#242934] space-y-1">
                                 <div className="text-[#E4C99A] font-medium flex items-center gap-1.5">
                                   <TrendingUp className="w-3.5 h-3.5" />
@@ -948,16 +966,31 @@ export default function App() {
                                 </p>
                               </div>
 
+                              {/* Найденные в Google контакты */}
+                              {insight.verified_contacts && (
+                                <div className="bg-[#161920] p-3 rounded-xl border border-emerald-500/25 space-y-1">
+                                  <div className="text-emerald-300 font-medium flex items-center gap-1.5">
+                                    <Globe className="w-3.5 h-3.5" />
+                                    {lang === 'ru' ? 'Найденные контакты и сайты (Google)' : 'Verified Contacts & Sites (Google)'}
+                                  </div>
+                                  <p className="text-gray-200 leading-relaxed whitespace-pre-line">
+                                    {insight.verified_contacts}
+                                  </p>
+                                </div>
+                              )}
+
+                              {/* Точка входа */}
                               <div className="bg-[#161920] p-3 rounded-xl border border-[#242934] space-y-1">
                                 <div className="text-[#E4C99A] font-medium flex items-center gap-1.5">
                                   <Target className="w-3.5 h-3.5" />
-                                  {lang === 'ru' ? 'Точка входа и контакты' : 'Entry Point & Contacts'}
+                                  {lang === 'ru' ? 'Точка входа' : 'Entry Point'}
                                 </div>
                                 <p className="text-gray-200 leading-relaxed">
                                   {lang === 'ru' ? insight.entry_point_ru : insight.entry_point_en}
                                 </p>
                               </div>
 
+                              {/* План действий */}
                               {((lang === 'ru' ? insight.action_plan_ru : insight.action_plan_en) || []).length > 0 && (
                                 <div className="bg-[#161920] p-3 rounded-xl border border-[#242934] space-y-2">
                                   <div className="text-[#E4C99A] font-medium flex items-center gap-1.5">
@@ -974,6 +1007,30 @@ export default function App() {
                                   </ul>
                                 </div>
                               )}
+
+                              {/* Готовое письмо */}
+                              {insight.outreach_email_en && (
+                                <div className="bg-[#161920] p-3 rounded-xl border border-[#E4C99A]/30 space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <div className="text-[#E4C99A] font-medium flex items-center gap-1.5">
+                                      <Mail className="w-3.5 h-3.5" />
+                                      {lang === 'ru' ? 'Готовое письмо (EN)' : 'Draft Outreach Email'}
+                                    </div>
+                                    <button
+                                      onClick={() => handleCopyEmail(project.id, insight.outreach_email_en)}
+                                      className="px-2.5 py-1 rounded-lg bg-[#E4C99A]/15 text-[#E4C99A] hover:bg-[#E4C99A]/25 flex items-center gap-1 text-[11px] transition"
+                                    >
+                                      {copiedId === project.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                      {copiedId === project.id
+                                        ? (lang === 'ru' ? 'Скопировано' : 'Copied')
+                                        : (lang === 'ru' ? 'Скопировать' : 'Copy')}
+                                    </button>
+                                  </div>
+                                  <pre className="text-gray-200 leading-relaxed whitespace-pre-wrap font-sans text-xs bg-[#101216] p-2.5 rounded-lg border border-[#242934]">
+                                    {insight.outreach_email_en}
+                                  </pre>
+                                </div>
+                              )}
                             </div>
                           )}
 
@@ -984,7 +1041,7 @@ export default function App() {
                           )}
                         </div>
 
-                        {/* УЧАСТНИКИ */}
+                        {/* УЧАСТНИКИ + КНОПКА LINKEDIN */}
                         <div>
                           <div className="text-xs uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
                             <Building2 className="w-3.5 h-3.5" />
@@ -997,19 +1054,32 @@ export default function App() {
                                 return (
                                   <div
                                     key={r.id}
-                                    className="flex items-center justify-between bg-[#101216] px-3 py-2 rounded-xl border border-[#242934]"
+                                    className="flex items-center justify-between gap-2 bg-[#101216] px-3 py-2 rounded-xl border border-[#242934]"
                                   >
-                                    <div>
+                                    <div className="min-w-0">
                                       <div className="text-[11px] text-gray-400">
                                         {ROLES_LABEL[r.role]?.[lang] || r.role}
                                       </div>
-                                      <div className="font-medium text-gray-100">
+                                      <div className="font-medium text-gray-100 truncate">
                                         {r.organization_name || (lang === 'ru' ? 'Не установлено' : 'Unknown')}
                                       </div>
                                     </div>
-                                    <span className={`text-[10px] px-2 py-0.5 rounded border ${badge.cls}`}>
-                                      {badge[lang]}
-                                    </span>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {r.organization_name && (
+                                        <a
+                                          href={getLinkedInSearchUrl(r.organization_name)}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="text-[10px] px-2 py-1 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 hover:bg-blue-500/25 flex items-center gap-1 transition"
+                                          title="Найти ЛПР в LinkedIn"
+                                        >
+                                          <Search className="w-3 h-3" /> LinkedIn
+                                        </a>
+                                      )}
+                                      <span className={`text-[10px] px-2 py-0.5 rounded border ${badge.cls}`}>
+                                        {badge[lang]}
+                                      </span>
+                                    </div>
                                   </div>
                                 )
                               })
